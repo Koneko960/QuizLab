@@ -1,0 +1,157 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "salas_activas": {
+      ".read": false,
+      ".write": false,
+      "$roomCode": {
+        ".read": "auth != null && data.child('hostUid').val() == auth.uid",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() == auth.uid && auth.token.firebase.sign_in_provider != 'anonymous' && $roomCode.matches(/^[0-9]{6}$/)) || (data.exists() && data.child('hostUid').val() == auth.uid))",
+        "roomCode": {
+          ".read": "auth != null"
+        },
+        "sessionId": {
+          ".read": "auth != null"
+        },
+        "sessionTitle": {
+          ".read": "auth != null"
+        },
+        "hostUid": {
+          ".read": "auth != null"
+        },
+        "status": {
+          ".read": "auth != null",
+          ".validate": "newData.isString() && newData.val().matches(/^(lobby|countdown|question|locking|results|leaderboard|podium|finished)$/)"
+        },
+        "gameMode": {
+          ".read": "auth != null",
+          ".validate": "newData.isString() && newData.val().matches(/^(standard|battle_royale)$/)"
+        },
+        "fullSyncMobile": {
+          ".read": "auth != null",
+          ".validate": "newData.isBoolean()"
+        },
+        "currentQuestionIndex": {
+          ".read": "auth != null",
+          ".validate": "newData.isNumber()"
+        },
+        "questionStartedAt": {
+          ".read": "auth != null"
+        },
+        "questionEndsAt": {
+          ".read": "auth != null"
+        },
+        "createdAt": {
+          ".read": "auth != null"
+        },
+        "endedAt": {
+          ".read": "auth != null"
+        },
+        "publicQuestion": {
+          ".read": "auth != null"
+        },
+        "teams": {
+          ".read": "auth != null"
+        },
+        "leaderboard": {
+          ".read": "auth != null"
+        },
+        "questionsSnapshot": {
+          ".validate": "newData.exists()"
+        },
+        "players": {
+          ".read": "auth != null",
+          "$playerUid": {
+            "uid": {
+              ".write": "auth != null && auth.uid == $playerUid",
+              ".validate": "newData.isString() && newData.val() == $playerUid"
+            },
+            "nickname": {
+              ".write": "auth != null && auth.uid == $playerUid",
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "avatar": {
+              ".write": "auth != null && auth.uid == $playerUid",
+              ".validate": "newData.hasChildren(['animal', 'background', 'accessory'])",
+              "animal": {
+                ".validate": "newData.isString() && newData.val().matches(/^(fox|cat|panda|frog|duck|axolotl)$/)"
+              },
+              "background": {
+                ".validate": "newData.isString() && newData.val().matches(/^(indigo|violet|coral|sky|amber|mint|lavender|peach)$/)"
+              },
+              "accessory": {
+                ".validate": "newData.isString() && newData.val().matches(/^(none|glasses|beanie|crown|mustache)$/)"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "joinedAt": {
+              ".write": "auth != null && auth.uid == $playerUid && !data.exists() && newData.val() == now",
+              ".validate": "newData.isNumber()"
+            },
+            "connected": {
+              ".write": "auth != null && auth.uid == $playerUid",
+              ".validate": "newData.isBoolean()"
+            },
+            "isSpectator": {
+              ".write": "auth != null && auth.uid == $playerUid",
+              ".validate": "newData.isBoolean()"
+            },
+            "score": {
+              ".validate": "newData.isNumber()"
+            },
+            "streak": {
+              ".validate": "newData.isNumber()"
+            },
+            "correctCount": {
+              ".validate": "newData.isNumber()"
+            },
+            "eliminated": {
+              ".validate": "newData.isBoolean()"
+            },
+            "teamId": {
+              ".validate": "newData.isString()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "submissions": {
+          "$questionIndex": {
+            "$playerUid": {
+              ".read": "auth != null && auth.uid == $playerUid",
+              ".write": "auth != null && auth.uid == $playerUid && !data.exists() && root.child('salas_activas').child($roomCode).child('status').val() == 'question'",
+              ".validate": "newData.hasChildren(['answer', 'submittedAt'])",
+              "answer": {
+                ".validate": "newData.exists()"
+              },
+              "submittedAt": {
+                ".validate": "newData.val() == now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        },
+        "evaluations": {
+          "$questionIndex": {
+            "$playerUid": {
+              ".read": "auth != null && auth.uid == $playerUid"
+            }
+          }
+        },
+        "reactions": {
+          ".read": "auth != null",
+          "$playerUid": {
+            ".write": "auth != null && auth.uid == $playerUid && (!data.exists() || now - data.child('createdAt').val() >= 1500)",
+            ".validate": "newData.hasChildren(['uid', 'type', 'nickname', 'avatar', 'createdAt']) && newData.child('uid').val() == $playerUid && newData.child('createdAt').val() == now && newData.child('type').val().matches(/^(fire|clap|laugh|wow)$/)"
+          }
+        }
+      }
+    }
+  }
+}

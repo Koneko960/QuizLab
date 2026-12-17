@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Outfit", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --color-quiz-canvas: #f8fafc;
+  --color-quiz-lavender: #f5f3ff;
+  --color-quiz-indigo: #4f46e5;
+  --color-quiz-violet: #7c3aed;
+  --color-quiz-coral: #ff4d6d;
+  --color-quiz-sky: #0ea5e9;
+  --color-quiz-amber: #fbbf24;
+  --color-quiz-mint: #10b981;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100vh;
+    margin: 0;
+    background-color: #f8fafc;
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(124, 58, 237, 0.12) 0%, transparent 38%),
+      radial-gradient(circle at 88% 12%, rgba(14, 165, 233, 0.13) 0%, transparent 36%),
+      radial-gradient(circle at 75% 88%, rgba(255, 77, 109, 0.1) 0%, transparent 42%),
+      linear-gradient(180deg, #f8fafc 0%, #f5f3ff 100%);
+    color: #0f172a;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .text-shadow-crisp {
+    text-shadow: 0 1px 2px rgba(15, 23, 42, 0.28);
+  }
+
+  .text-shadow-pop {
+    text-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .animate-avatar-hop {
+    animation: avatar-hop 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes avatar-hop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  28% {
+    transform: translateY(-18px) scale(1.07, 0.96);
+  }
+  55% {
+    transform: translateY(0) scale(0.96, 1.04);
+  }
+  78% {
+    transform: translateY(-7px) scale(1.02);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}

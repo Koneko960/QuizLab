@@ -1,0 +1,90 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isHostAccount() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function userEmail() {
+      return request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isOwner(data) {
+      return isHostAccount() && data.ownerUid == request.auth.uid;
+    }
+
+    function isAllowedShared(data) {
+      return isHostAccount()
+        && data.visibility == 'shared'
+        && data.allowedEmails is list
+        && userEmail() != ''
+        && userEmail() in data.allowedEmails;
+    }
+
+    function hasRole(data, role) {
+      return isAllowedShared(data)
+        && data.roles is map
+        && userEmail() in data.roles
+        && data.roles[userEmail()] == role;
+    }
+
+    function validVisibility(visibility) {
+      return visibility in ['private', 'shared', 'public'];
+    }
+
+    // Plantillas de sesiones QuizLab
+    match /sessions/{sessionId} {
+      allow read: if isOwner(resource.data)
+        || (isHostAccount() && resource.data.visibility == 'public')
+        || hasRole(resource.data, 'host')
+        || hasRole(resource.data, 'editor')
+        || isAllowedShared(resource.data);
+
+      allow create: if isHostAccount()
+        && request.resource.data.ownerUid == request.auth.uid
+        && validVisibility(request.resource.data.visibility)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0;
+
+      allow update: if (
+        isOwner(resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && validVisibility(request.resource.data.visibility)
+      ) || (
+        hasRole(resource.data, 'editor')
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.visibility == resource.data.visibility
+        && request.resource.data.allowedEmails == resource.data.allowedEmails
+        && request.resource.data.roles == resource.data.roles
+      );
+
+      allow delete: if isOwner(resource.data);
+    }
+
+    // Registro inmutable de uso y analítica de salas completadas
+    match /usage_logs/{roomCode} {
+      allow read: if isHostAccount()
+        && resource.data.hostUid == request.auth.uid;
+
+      allow create: if isHostAccount()
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.roomCode == roomCode;
+
+      allow update, delete: if false;
+    }
+
+    // Denegar cualquier otra colección por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -7,8 +7,6 @@ import {
 } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   Clock,
   Crown,
@@ -24,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AvatarSVG, DEFAULT_AVATAR } from '../components/AvatarSVG';
+import { SortableSequenceList } from '../components/SortableSequenceList';
 import { useAuth } from '../contexts/AuthContext';
 import {
   sendPlayerReaction,
@@ -116,7 +115,6 @@ export default function Play() {
     yPercent: number;
   } | null>(null);
   const [sequenceOrder, setSequenceOrder] = useState<string[]>([]);
-  const [tapSelectedSeqId, setTapSelectedSeqId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [remainingMs, setRemainingMs] = useState(0);
@@ -149,7 +147,6 @@ export default function Play() {
   useEffect(() => {
     setSelectedIds([]);
     setWallyPin(null);
-    setTapSelectedSeqId(null);
     setSubmitError(null);
     if (
       pubQuestion?.type === 'sequence' &&
@@ -250,37 +247,6 @@ export default function Play() {
       Math.max(0, Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10),
     );
     setWallyPin({ xPercent, yPercent });
-  };
-
-  const moveSequenceItem = (index: number, dir: -1 | 1) => {
-    const target = index + dir;
-    if (target < 0 || target >= sequenceOrder.length) return;
-    setSequenceOrder((prev) => {
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(target, 0, moved);
-      return next;
-    });
-  };
-
-  const handleSequenceTap = (id: string) => {
-    if (!tapSelectedSeqId) {
-      setTapSelectedSeqId(id);
-      return;
-    }
-    if (tapSelectedSeqId === id) {
-      setTapSelectedSeqId(null);
-      return;
-    }
-    setSequenceOrder((prev) => {
-      const idxA = prev.indexOf(tapSelectedSeqId);
-      const idxB = prev.indexOf(id);
-      if (idxA === -1 || idxB === -1) return prev;
-      const next = [...prev];
-      [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
-      return next;
-    });
-    setTapSelectedSeqId(null);
   };
 
   const handleSendReaction = async (type: ReactionType) => {
@@ -683,59 +649,17 @@ export default function Play() {
                     {pubQuestion.type === 'sequence' && (
                       <div className="space-y-3">
                         <p className="text-xs font-semibold text-slate-500">
-                          Toca dos elementos para intercambiarlos o usa las
-                          flechas para ordenar del 1 al {sequenceOrder.length}.
+                          Arrastra desde el ícono lateral, toca dos tarjetas para
+                          intercambiarlas o usa las flechas para ordenar del 1 al{' '}
+                          {sequenceOrder.length}.
                         </p>
-                        <div className="space-y-2">
-                          {(sequenceOrder ?? []).map((id, idx) => {
-                            const item = (
-                              pubQuestion.sequenceItems ?? []
-                            ).find((entry) => entry.id === id);
-                            const isTapPicked = tapSelectedSeqId === id;
-                            return (
-                              <div
-                                key={id}
-                                onClick={() => handleSequenceTap(id)}
-                                className={`flex cursor-pointer items-center justify-between gap-2 rounded-2xl border-2 p-3 transition ${
-                                  isTapPicked
-                                    ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-500/20'
-                                    : 'border-slate-200 bg-white'
-                                }`}
-                              >
-                                <div className="flex items-center gap-3">
-                                  <span className="tabular-nums flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-xs font-black text-slate-950">
-                                    {idx + 1}
-                                  </span>
-                                  <span className="text-sm font-bold text-slate-900">
-                                    {item?.text ?? id}
-                                  </span>
-                                </div>
 
-                                <div
-                                  className="flex items-center gap-1"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <button
-                                    type="button"
-                                    disabled={idx === 0}
-                                    onClick={() => moveSequenceItem(idx, -1)}
-                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                                  >
-                                    <ArrowUp className="h-4 w-4" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={idx === sequenceOrder.length - 1}
-                                    onClick={() => moveSequenceItem(idx, 1)}
-                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                                  >
-                                    <ArrowDown className="h-4 w-4" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <SortableSequenceList
+                          order={sequenceOrder}
+                          items={pubQuestion.sequenceItems ?? []}
+                          onChangeOrder={setSequenceOrder}
+                          disabled={submitting}
+                        />
 
                         <button
                           type="button"

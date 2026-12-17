@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowRight,
   Building2,
@@ -123,10 +123,19 @@ export default function Login() {
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-sm">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-            {isDemoMode ? 'Entorno Demo disponible' : 'Firebase Auth activo'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/simulate"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-extrabold text-amber-900 shadow-sm transition hover:bg-amber-100"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              Probar simulación (5 dinámicas)
+            </Link>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-sm">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+              {isDemoMode ? 'Entorno Demo disponible' : 'Firebase Auth activo'}
+            </span>
+          </div>
         </header>
 
         <div className="grid gap-8 lg:grid-cols-12">

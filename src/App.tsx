@@ -9,6 +9,7 @@ import Lobby from './pages/Lobby';
 import Login from './pages/Login';
 import Play from './pages/Play';
 import Reports from './pages/Reports';
+import Simulator from './pages/Simulator';
 
 function RootRedirect() {
   const { user, loading } = useAuth();
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/join" element={<Join />} />
         <Route path="/play/:roomCode" element={<Play />} />
+        <Route path="/simulate" element={<Simulator />} />
 
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<Dashboard />} />

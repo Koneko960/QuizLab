@@ -170,7 +170,7 @@ function getPreviousRankMap(players: Record<string, Player>): Record<string, num
 
   const map: Record<string, number> = {};
   sorted.forEach((p, idx) => {
-    map[p.uid] = p.previousRank ?? idx + 1;
+    map[p.uid] = idx + 1;
   });
   return map;
 }

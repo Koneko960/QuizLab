@@ -22,7 +22,7 @@
         },
         "status": {
           ".read": "auth != null",
-          ".validate": "newData.isString() && newData.val().matches(/^(lobby|countdown|question|locking|results|leaderboard|podium|finished)$/)"
+          ".validate": "newData.isString() && newData.val().matches(/^(lobby|countdown|question|locking|results|reveal|leaderboard|podium|finished)$/)"
         },
         "gameMode": {
           ".read": "auth != null",
@@ -55,6 +55,12 @@
           ".read": "auth != null"
         },
         "leaderboard": {
+          ".read": "auth != null"
+        },
+        "revealSummary": {
+          ".read": "auth != null"
+        },
+        "battleRoyaleInitialCount": {
           ".read": "auth != null"
         },
         "questionsSnapshot": {
@@ -113,6 +119,15 @@
             },
             "teamId": {
               ".validate": "newData.isString()"
+            },
+            "totalResponseMs": {
+              ".validate": "newData.isNumber()"
+            },
+            "status": {
+              ".validate": "newData.isString() && newData.val().matches(/^(active|spectator)$/)"
+            },
+            "previousRank": {
+              ".validate": "newData.isNumber()"
             },
             "$other": {
               ".validate": false

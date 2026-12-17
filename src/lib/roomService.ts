@@ -11,11 +11,21 @@ import { rtdb, trackEvent } from './firebase';
 import type {
   AvatarConfig,
   GameMode,
+  LeaderboardEntry,
   Player,
+  PlayerAnswerPayload,
+  PlayerReaction,
+  PlayerSubmission,
+  PublicQuestionView,
+  QuestionEvaluation,
+  ReactionType,
+  RevealSummary,
   RoomState,
   RoomStatus,
   Session,
+  TeamInfo,
 } from '../types/quizlab';
+import type { EvaluateRoundResult } from './gameEngine';
 
 const DEMO_ROOM_PREFIX = 'quizlab_demo_room_';
 const DEMO_ROOM_EVENT = 'quizlab-demo-room-update';
@@ -80,6 +90,13 @@ function normalizePlayers(
       correctCount: typeof p.correctCount === 'number' ? p.correctCount : 0,
       eliminated: p.eliminated ?? false,
       ...(p.teamId ? { teamId: p.teamId } : {}),
+      ...(typeof p.totalResponseMs === 'number'
+        ? { totalResponseMs: p.totalResponseMs }
+        : {}),
+      ...(p.status ? { status: p.status } : {}),
+      ...(typeof p.previousRank === 'number'
+        ? { previousRank: p.previousRank }
+        : {}),
     };
   }
   return normalized;
@@ -441,5 +458,506 @@ export function subscribeToRoomPublicInfo(
     off(modeRef, 'value', onMode);
     off(syncRef, 'value', onSync);
     off(playersRef, 'value', onPlayers);
+  };
+}
+
+// ============================================================================
+// Fase 3: Control del Host durante partida, Respuestas, Reacciones y Play
+// ============================================================================
+
+export async function publishQuestionStart(
+  roomCode: string,
+  params: {
+    questionIndex: number;
+    publicQuestion: PublicQuestionView;
+    startedAt: number;
+    endsAt: number;
+    teams?: Record<string, TeamInfo>;
+    playerTeamMap?: Record<string, string>;
+    battleRoyaleInitialCount?: number;
+  },
+  useDemo: boolean,
+): Promise<void> {
+  if (useDemo || !rtdb) {
+    const current = readDemoRoom(roomCode);
+    if (!current) return;
+    const nextPlayers = { ...current.players };
+    if (params.playerTeamMap) {
+      for (const [uid, teamId] of Object.entries(params.playerTeamMap)) {
+        if (nextPlayers[uid]) {
+          nextPlayers[uid] = { ...nextPlayers[uid], teamId };
+        }
+      }
+    }
+    writeDemoRoom(roomCode, {
+      ...current,
+      status: 'question',
+      currentQuestionIndex: params.questionIndex,
+      publicQuestion: params.publicQuestion,
+      questionStartedAt: params.startedAt,
+      questionEndsAt: params.endsAt,
+      revealSummary: null,
+      players: nextPlayers,
+      ...(params.teams ? { teams: params.teams } : {}),
+      ...(typeof params.battleRoyaleInitialCount === 'number'
+        ? { battleRoyaleInitialCount: params.battleRoyaleInitialCount }
+        : {}),
+    });
+    return;
+  }
+
+  const patch: Record<string, unknown> = {
+    status: 'question',
+    currentQuestionIndex: params.questionIndex,
+    publicQuestion: stripUndefined(params.publicQuestion),
+    questionStartedAt: params.startedAt,
+    questionEndsAt: params.endsAt,
+    revealSummary: null,
+  };
+
+  if (params.teams) {
+    patch.teams = stripUndefined(params.teams);
+  }
+  if (params.playerTeamMap) {
+    for (const [uid, teamId] of Object.entries(params.playerTeamMap)) {
+      patch[`players/${uid}/teamId`] = teamId;
+    }
+  }
+  if (typeof params.battleRoyaleInitialCount === 'number') {
+    patch.battleRoyaleInitialCount = params.battleRoyaleInitialCount;
+  }
+
+  await update(ref(rtdb, `salas_activas/${roomCode}`), patch);
+}
+
+export async function setRoomLocking(
+  roomCode: string,
+  useDemo: boolean,
+): Promise<void> {
+  if (useDemo || !rtdb) {
+    const current = readDemoRoom(roomCode);
+    if (!current) return;
+    writeDemoRoom(roomCode, { ...current, status: 'locking' });
+    return;
+  }
+  await update(ref(rtdb, `salas_activas/${roomCode}`), { status: 'locking' });
+}
+
+export async function commitRoundEvaluation(
+  roomCode: string,
+  questionIndex: number,
+  result: EvaluateRoundResult,
+  useDemo: boolean,
+): Promise<void> {
+  if (useDemo || !rtdb) {
+    const current = readDemoRoom(roomCode);
+    if (!current) return;
+    const prevEvaluations = current.evaluations ?? {};
+    writeDemoRoom(roomCode, {
+      ...current,
+      status: 'reveal',
+      players: result.updatedPlayers,
+      leaderboard: result.leaderboard,
+      revealSummary: result.revealSummary,
+      ...(result.teams ? { teams: result.teams } : {}),
+      evaluations: {
+        ...prevEvaluations,
+        [String(questionIndex)]: result.evaluations,
+      },
+    });
+    return;
+  }
+
+  const patch: Record<string, unknown> = {
+    status: 'reveal',
+    [`evaluations/${questionIndex}`]: stripUndefined(result.evaluations),
+    leaderboard: stripUndefined(result.leaderboard),
+    revealSummary: stripUndefined(result.revealSummary),
+  };
+
+  if (result.teams) {
+    patch.teams = stripUndefined(result.teams);
+  }
+
+  for (const [uid, p] of Object.entries(result.updatedPlayers)) {
+    patch[`players/${uid}/score`] = p.score;
+    patch[`players/${uid}/streak`] = p.streak;
+    patch[`players/${uid}/correctCount`] = p.correctCount;
+    patch[`players/${uid}/totalResponseMs`] = p.totalResponseMs ?? 0;
+    patch[`players/${uid}/eliminated`] = p.eliminated;
+    patch[`players/${uid}/isSpectator`] = p.isSpectator;
+    patch[`players/${uid}/status`] = p.status ?? (p.eliminated ? 'spectator' : 'active');
+    if (typeof p.previousRank === 'number') {
+      patch[`players/${uid}/previousRank`] = p.previousRank;
+    }
+    if (p.teamId) {
+      patch[`players/${uid}/teamId`] = p.teamId;
+    }
+  }
+
+  await update(ref(rtdb, `salas_activas/${roomCode}`), patch);
+}
+
+export async function advanceRoomStatus(
+  roomCode: string,
+  status: RoomStatus,
+  extraPatch: Partial<
+    Pick<
+      RoomState,
+      'currentQuestionIndex' | 'endedAt' | 'publicQuestion' | 'revealSummary'
+    >
+  >,
+  useDemo: boolean,
+): Promise<void> {
+  if (useDemo || !rtdb) {
+    const current = readDemoRoom(roomCode);
+    if (!current) return;
+    writeDemoRoom(roomCode, {
+      ...current,
+      status,
+      ...extraPatch,
+    });
+    return;
+  }
+
+  await update(
+    ref(rtdb, `salas_activas/${roomCode}`),
+    stripUndefined({ status, ...extraPatch }),
+  );
+}
+
+/**
+ * Envía la respuesta del jugador escribiendo exclusivamente { answer, submittedAt }.
+ */
+export async function submitPlayerAnswer(
+  params: {
+    roomCode: string;
+    questionIndex: number;
+    playerUid: string;
+    answer: PlayerAnswerPayload;
+  },
+  useDemo: boolean,
+): Promise<void> {
+  if (useDemo || !rtdb) {
+    const current = readDemoRoom(params.roomCode);
+    if (!current) throw new Error('La sala no existe.');
+    if (current.status !== 'question') {
+      throw new Error('El tiempo para responder ya se cerró.');
+    }
+    const qKey = String(params.questionIndex);
+    const prevSubs = current.submissions ?? {};
+    const qSubs = prevSubs[qKey] ?? {};
+    if (qSubs[params.playerUid]) return;
+
+    writeDemoRoom(params.roomCode, {
+      ...current,
+      submissions: {
+        ...prevSubs,
+        [qKey]: {
+          ...qSubs,
+          [params.playerUid]: {
+            answer: params.answer,
+            submittedAt: Date.now(),
+          },
+        },
+      },
+    });
+    return;
+  }
+
+  const subRef = ref(
+    rtdb,
+    `salas_activas/${params.roomCode}/submissions/${params.questionIndex}/${params.playerUid}`,
+  );
+  await set(subRef, {
+    answer: stripUndefined(params.answer),
+    submittedAt: serverTimestamp(),
+  });
+}
+
+export async function sendPlayerReaction(
+  params: {
+    roomCode: string;
+    uid: string;
+    type: ReactionType;
+    nickname: string;
+    avatar: AvatarConfig;
+  },
+  useDemo: boolean,
+): Promise<void> {
+  if (useDemo || !rtdb) {
+    const current = readDemoRoom(params.roomCode);
+    if (!current) return;
+    const prevReactions = current.reactions ?? {};
+    const nextReaction: PlayerReaction = {
+      uid: params.uid,
+      type: params.type,
+      nickname: params.nickname,
+      avatar: params.avatar,
+      createdAt: Date.now(),
+    };
+    writeDemoRoom(params.roomCode, {
+      ...current,
+      reactions: {
+        ...prevReactions,
+        [params.uid]: nextReaction,
+      },
+    });
+    return;
+  }
+
+  const reactionRef = ref(
+    rtdb,
+    `salas_activas/${params.roomCode}/reactions/${params.uid}`,
+  );
+  await set(reactionRef, {
+    uid: params.uid,
+    type: params.type,
+    nickname: params.nickname.slice(0, 24),
+    avatar: params.avatar,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export interface PlayerRoomSnapshot {
+  roomCode: string;
+  sessionTitle: string;
+  status: RoomStatus;
+  gameMode: GameMode;
+  fullSyncMobile: boolean;
+  currentQuestionIndex: number;
+  questionStartedAt: number | null;
+  questionEndsAt: number | null;
+  publicQuestion: PublicQuestionView | null;
+  revealSummary: RevealSummary | null;
+  teams: Record<string, TeamInfo>;
+  leaderboard: LeaderboardEntry[];
+  player: Player | null;
+  mySubmission: PlayerSubmission | null;
+  myEvaluation: QuestionEvaluation | null;
+}
+
+/**
+ * Suscripción del jugador leyendo solo los nodos con permiso público de lectura
+ * en database.rules.json (protegiendo questionsSnapshot).
+ */
+export function subscribeToRoomAsPlayer(
+  roomCode: string,
+  playerUid: string,
+  useDemo: boolean,
+  onUpdate: (snapshot: PlayerRoomSnapshot | null) => void,
+): () => void {
+  if (useDemo || !rtdb) {
+    const emit = () => {
+      const room = readDemoRoom(roomCode);
+      if (!room) {
+        onUpdate(null);
+        return;
+      }
+      const qKey = String(room.currentQuestionIndex);
+      onUpdate({
+        roomCode: room.roomCode,
+        sessionTitle: room.sessionTitle,
+        status: room.status,
+        gameMode: room.gameMode,
+        fullSyncMobile: room.fullSyncMobile,
+        currentQuestionIndex: room.currentQuestionIndex,
+        questionStartedAt: room.questionStartedAt,
+        questionEndsAt: room.questionEndsAt,
+        publicQuestion: room.publicQuestion ?? null,
+        revealSummary: room.revealSummary ?? null,
+        teams: room.teams ?? {},
+        leaderboard: room.leaderboard ?? [],
+        player: room.players[playerUid] ?? null,
+        mySubmission: room.submissions?.[qKey]?.[playerUid] ?? null,
+        myEvaluation: room.evaluations?.[qKey]?.[playerUid] ?? null,
+      });
+    };
+    emit();
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === `${DEMO_ROOM_PREFIX}${roomCode}`) emit();
+    };
+    const handleCustom = (event: Event) => {
+      const detail = (event as CustomEvent<{ roomCode?: string }>).detail;
+      if (!detail?.roomCode || detail.roomCode === roomCode) emit();
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener(DEMO_ROOM_EVENT, handleCustom);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(DEMO_ROOM_EVENT, handleCustom);
+    };
+  }
+
+  const state: PlayerRoomSnapshot = {
+    roomCode,
+    sessionTitle: 'Sala QuizLab',
+    status: 'lobby',
+    gameMode: 'standard',
+    fullSyncMobile: true,
+    currentQuestionIndex: 0,
+    questionStartedAt: null,
+    questionEndsAt: null,
+    publicQuestion: null,
+    revealSummary: null,
+    teams: {},
+    leaderboard: [],
+    player: null,
+    mySubmission: null,
+    myEvaluation: null,
+  };
+
+  let roomExists = false;
+  let unsubQuestionScoped: (() => void) | null = null;
+  let subscribedQuestionIdx: number | null = null;
+
+  const emit = () => {
+    if (!roomExists) {
+      onUpdate(null);
+      return;
+    }
+    onUpdate({ ...state });
+  };
+
+  const attachQuestionListeners = (qIndex: number) => {
+    if (!rtdb || subscribedQuestionIdx === qIndex) return;
+    if (unsubQuestionScoped) {
+      unsubQuestionScoped();
+      unsubQuestionScoped = null;
+    }
+    subscribedQuestionIdx = qIndex;
+    state.mySubmission = null;
+    state.myEvaluation = null;
+
+    if (!playerUid) return;
+
+    const subRef = ref(
+      rtdb,
+      `salas_activas/${roomCode}/submissions/${qIndex}/${playerUid}`,
+    );
+    const evalRef = ref(
+      rtdb,
+      `salas_activas/${roomCode}/evaluations/${qIndex}/${playerUid}`,
+    );
+
+    const onSub = (snap: { exists: () => boolean; val: () => PlayerSubmission }) => {
+      state.mySubmission = snap.exists() ? snap.val() : null;
+      emit();
+    };
+    const onEval = (snap: { exists: () => boolean; val: () => QuestionEvaluation }) => {
+      state.myEvaluation = snap.exists() ? snap.val() : null;
+      emit();
+    };
+
+    onValue(subRef, onSub);
+    onValue(evalRef, onEval);
+
+    unsubQuestionScoped = () => {
+      off(subRef, 'value', onSub);
+      off(evalRef, 'value', onEval);
+    };
+  };
+
+  const statusRef = ref(rtdb, `salas_activas/${roomCode}/status`);
+  const titleRef = ref(rtdb, `salas_activas/${roomCode}/sessionTitle`);
+  const modeRef = ref(rtdb, `salas_activas/${roomCode}/gameMode`);
+  const syncRef = ref(rtdb, `salas_activas/${roomCode}/fullSyncMobile`);
+  const qIdxRef = ref(rtdb, `salas_activas/${roomCode}/currentQuestionIndex`);
+  const qStartRef = ref(rtdb, `salas_activas/${roomCode}/questionStartedAt`);
+  const qEndRef = ref(rtdb, `salas_activas/${roomCode}/questionEndsAt`);
+  const pubQRef = ref(rtdb, `salas_activas/${roomCode}/publicQuestion`);
+  const revRef = ref(rtdb, `salas_activas/${roomCode}/revealSummary`);
+  const teamsRef = ref(rtdb, `salas_activas/${roomCode}/teams`);
+  const boardRef = ref(rtdb, `salas_activas/${roomCode}/leaderboard`);
+  const playerRef = playerUid
+    ? ref(rtdb, `salas_activas/${roomCode}/players/${playerUid}`)
+    : null;
+
+  const onStatus = (s: { exists: () => boolean; val: () => RoomStatus }) => {
+    roomExists = s.exists();
+    if (s.exists()) state.status = s.val();
+    emit();
+  };
+  const onTitle = (s: { exists: () => boolean; val: () => string }) => {
+    if (s.exists()) state.sessionTitle = s.val();
+    emit();
+  };
+  const onMode = (s: { exists: () => boolean; val: () => GameMode }) => {
+    if (s.exists()) state.gameMode = s.val();
+    emit();
+  };
+  const onSync = (s: { exists: () => boolean; val: () => boolean }) => {
+    if (s.exists()) state.fullSyncMobile = Boolean(s.val());
+    emit();
+  };
+  const onQIdx = (s: { exists: () => boolean; val: () => number }) => {
+    const idx = s.exists() ? Number(s.val()) : 0;
+    state.currentQuestionIndex = idx;
+    attachQuestionListeners(idx);
+    emit();
+  };
+  const onQStart = (s: { exists: () => boolean; val: () => number | null }) => {
+    state.questionStartedAt = s.exists() ? s.val() : null;
+    emit();
+  };
+  const onQEnd = (s: { exists: () => boolean; val: () => number | null }) => {
+    state.questionEndsAt = s.exists() ? s.val() : null;
+    emit();
+  };
+  const onPubQ = (s: { exists: () => boolean; val: () => PublicQuestionView | null }) => {
+    state.publicQuestion = s.exists() ? s.val() : null;
+    emit();
+  };
+  const onRev = (s: { exists: () => boolean; val: () => RevealSummary | null }) => {
+    state.revealSummary = s.exists() ? s.val() : null;
+    emit();
+  };
+  const onTeams = (s: { exists: () => boolean; val: () => Record<string, TeamInfo> }) => {
+    state.teams = s.exists() ? s.val() : {};
+    emit();
+  };
+  const onBoard = (s: { exists: () => boolean; val: () => LeaderboardEntry[] }) => {
+    state.leaderboard = s.exists() && Array.isArray(s.val()) ? s.val() : [];
+    emit();
+  };
+  const onPlayer = (s: { exists: () => boolean; val: () => Partial<Player> }) => {
+    if (s.exists()) {
+      const normalized = normalizePlayers({ [playerUid]: s.val() });
+      state.player = normalized[playerUid] ?? null;
+    } else {
+      state.player = null;
+    }
+    emit();
+  };
+
+  onValue(statusRef, onStatus);
+  onValue(titleRef, onTitle);
+  onValue(modeRef, onMode);
+  onValue(syncRef, onSync);
+  onValue(qIdxRef, onQIdx);
+  onValue(qStartRef, onQStart);
+  onValue(qEndRef, onQEnd);
+  onValue(pubQRef, onPubQ);
+  onValue(revRef, onRev);
+  onValue(teamsRef, onTeams);
+  onValue(boardRef, onBoard);
+  if (playerRef) onValue(playerRef, onPlayer);
+  attachQuestionListeners(0);
+
+  return () => {
+    off(statusRef, 'value', onStatus);
+    off(titleRef, 'value', onTitle);
+    off(modeRef, 'value', onMode);
+    off(syncRef, 'value', onSync);
+    off(qIdxRef, 'value', onQIdx);
+    off(qStartRef, 'value', onQStart);
+    off(qEndRef, 'value', onQEnd);
+    off(pubQRef, 'value', onPubQ);
+    off(revRef, 'value', onRev);
+    off(teamsRef, 'value', onTeams);
+    off(boardRef, 'value', onBoard);
+    if (playerRef) off(playerRef, 'value', onPlayer);
+    if (unsubQuestionScoped) unsubQuestionScoped();
   };
 }

@@ -63,6 +63,25 @@
   .animate-avatar-hop {
     animation: avatar-hop 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   }
+
+  .animate-float-emoji {
+    animation: float-emoji-up 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+@keyframes float-emoji-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.65);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -56px) scale(0.9);
+  }
 }
 
 @keyframes avatar-hop {

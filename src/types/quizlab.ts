@@ -17,6 +17,7 @@ export type RoomStatus =
   | 'question'
   | 'locking'
   | 'results'
+  | 'reveal'
   | 'leaderboard'
   | 'podium'
   | 'finished';
@@ -170,12 +171,15 @@ export interface Player {
   correctCount: number;
   eliminated: boolean;
   teamId?: string;
+  totalResponseMs?: number;
+  status?: 'active' | 'spectator';
+  previousRank?: number;
 }
 
 export type PlayerAnswerPayload =
   | string
   | string[]
-  | { xPct: number; yPct: number };
+  | { xPercent: number; yPercent: number };
 
 /**
  * Los jugadores solo escriben respuesta y timestamp del servidor;
@@ -211,6 +215,64 @@ export interface TeamInfo {
   score: number;
 }
 
+export interface LeaderboardEntry {
+  uid: string;
+  nickname: string;
+  avatar: AvatarConfig;
+  score: number;
+  streak: number;
+  correctCount: number;
+  totalResponseMs: number;
+  rank: number;
+  previousRank: number;
+  rankDelta: number;
+  eliminated: boolean;
+  teamId?: string;
+}
+
+export interface WallyPinResult {
+  uid: string;
+  nickname: string;
+  xPercent: number;
+  yPercent: number;
+  isCorrect: boolean;
+}
+
+export interface TeamDuelSummary {
+  teams: Array<{
+    id: string;
+    name: string;
+    color: string;
+    memberCount: number;
+    roundPoints: number;
+    averagePoints: number;
+    totalScore: number;
+  }>;
+  winningTeamId: string | null;
+  bonusPoints: number;
+}
+
+export interface RevealSummary {
+  questionId: string;
+  type: ActivityType;
+  correctOptionIds?: string[];
+  impostorOptionId?: string;
+  correctOrderIds?: string[];
+  wallyTarget?: WallyTargetArea;
+  wallyPins?: WallyPinResult[];
+  optionCounts?: Record<string, number>;
+  teamDuelSummary?: TeamDuelSummary;
+  explanation?: string;
+  eliminatedThisRound: string[];
+}
+
+export interface UsageLogTopPlayer {
+  uid: string;
+  nickname: string;
+  score: number;
+  rank: number;
+}
+
 export interface RoomState {
   roomCode: string;
   sessionId: string;
@@ -233,6 +295,9 @@ export interface RoomState {
   evaluations?: Record<string, Record<string, QuestionEvaluation>>;
   reactions?: Record<string, PlayerReaction>;
   teams?: Record<string, TeamInfo>;
+  battleRoyaleInitialCount?: number;
+  leaderboard?: LeaderboardEntry[];
+  revealSummary?: RevealSummary | null;
 }
 
 export interface UsageLog {
@@ -242,12 +307,16 @@ export interface UsageLog {
   hostUid: string;
   hostEmail: string;
   hostDisplayName?: string;
+  createdBy: string;
+  mode: GameMode;
   gameMode: GameMode;
   questionCount: number;
   totalPlayers: number;
+  avgScore: number;
   averageScore: number;
   highestScore?: number;
   completionRate?: number;
+  topPlayers?: UsageLogTopPlayer[];
   startedAt: number;
   completedAt: number;
   createdAt: number;

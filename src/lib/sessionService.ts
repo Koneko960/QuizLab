@@ -56,6 +56,7 @@ export function createDefaultQuestion(
     prompt: '',
     timeLimitSec: 20,
     points: 1000,
+    isBonus: false,
   };
 
   switch (type) {
@@ -278,6 +279,33 @@ function sortSessionsByUpdatedDesc(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
+function normalizeSession(id: string, raw: Partial<Session>): Session {
+  const questions = Array.isArray(raw.questions) ? raw.questions : [];
+  const allowedEmails = Array.isArray(raw.allowedEmails)
+    ? raw.allowedEmails
+    : [];
+  const roles =
+    raw.roles && typeof raw.roles === 'object' && !Array.isArray(raw.roles)
+      ? raw.roles
+      : {};
+
+  return {
+    ...(raw as Session),
+    id,
+    title: raw.title || 'Sesión sin título',
+    visibility: raw.visibility ?? 'private',
+    allowedEmails,
+    roles,
+    questions,
+    questionCount:
+      typeof raw.questionCount === 'number'
+        ? raw.questionCount
+        : questions.length,
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+  };
+}
+
 export async function fetchOwnedSessions(
   ownerUid: string,
   useDemo: boolean,
@@ -286,7 +314,9 @@ export async function fetchOwnedSessions(
   if (useDemo || !db) {
     const all = readDemoSessions(ownerUid, ownerEmail);
     return sortSessionsByUpdatedDesc(
-      all.filter((s) => s.ownerUid === ownerUid),
+      all
+        .filter((s) => s.ownerUid === ownerUid)
+        .map((s) => normalizeSession(s.id, s)),
     );
   }
 
@@ -295,10 +325,9 @@ export async function fetchOwnedSessions(
     where('ownerUid', '==', ownerUid),
   );
   const snapshot = await getDocs(q);
-  const items = snapshot.docs.map((d) => ({
-    ...(d.data() as Session),
-    id: d.id,
-  }));
+  const items = snapshot.docs.map((d) =>
+    normalizeSession(d.id, d.data() as Partial<Session>),
+  );
   return sortSessionsByUpdatedDesc(items);
 }
 
@@ -312,12 +341,14 @@ export async function fetchSharedSessions(
   if (useDemo || !db) {
     const all = readDemoSessions();
     return sortSessionsByUpdatedDesc(
-      all.filter(
-        (s) =>
-          s.visibility === 'shared' &&
-          Array.isArray(s.allowedEmails) &&
-          s.allowedEmails.includes(normalized),
-      ),
+      all
+        .filter(
+          (s) =>
+            s.visibility === 'shared' &&
+            Array.isArray(s.allowedEmails) &&
+            s.allowedEmails.includes(normalized),
+        )
+        .map((s) => normalizeSession(s.id, s)),
     );
   }
 
@@ -327,7 +358,7 @@ export async function fetchSharedSessions(
   );
   const snapshot = await getDocs(q);
   const items = snapshot.docs
-    .map((d) => ({ ...(d.data() as Session), id: d.id }))
+    .map((d) => normalizeSession(d.id, d.data() as Partial<Session>))
     .filter((s) => s.visibility === 'shared');
   return sortSessionsByUpdatedDesc(items);
 }
@@ -336,7 +367,9 @@ export async function fetchPublicSessions(useDemo: boolean): Promise<Session[]> 
   if (useDemo || !db) {
     const all = readDemoSessions();
     return sortSessionsByUpdatedDesc(
-      all.filter((s) => s.visibility === 'public'),
+      all
+        .filter((s) => s.visibility === 'public')
+        .map((s) => normalizeSession(s.id, s)),
     );
   }
 
@@ -345,10 +378,9 @@ export async function fetchPublicSessions(useDemo: boolean): Promise<Session[]> 
     where('visibility', '==', 'public'),
   );
   const snapshot = await getDocs(q);
-  const items = snapshot.docs.map((d) => ({
-    ...(d.data() as Session),
-    id: d.id,
-  }));
+  const items = snapshot.docs.map((d) =>
+    normalizeSession(d.id, d.data() as Partial<Session>),
+  );
   return sortSessionsByUpdatedDesc(items);
 }
 
@@ -358,13 +390,14 @@ export async function fetchSessionById(
 ): Promise<Session | null> {
   if (useDemo || !db) {
     const all = readDemoSessions();
-    return all.find((s) => s.id === sessionId) ?? null;
+    const found = all.find((s) => s.id === sessionId);
+    return found ? normalizeSession(found.id, found) : null;
   }
 
   const docRef = doc(db, 'sessions', sessionId);
   const snap = await getDoc(docRef);
   if (!snap.exists()) return null;
-  return { ...(snap.data() as Session), id: snap.id };
+  return normalizeSession(snap.id, snap.data() as Partial<Session>);
 }
 
 export async function createDraftSession(

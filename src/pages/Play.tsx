@@ -151,7 +151,10 @@ export default function Play() {
     setWallyPin(null);
     setTapSelectedSeqId(null);
     setSubmitError(null);
-    if (pubQuestion?.type === 'sequence' && pubQuestion.sequenceItems) {
+    if (
+      pubQuestion?.type === 'sequence' &&
+      Array.isArray(pubQuestion.sequenceItems)
+    ) {
       setSequenceOrder(pubQuestion.sequenceItems.map((item) => item.id));
     } else {
       setSequenceOrder([]);
@@ -196,7 +199,7 @@ export default function Play() {
   );
 
   const myLeaderboardEntry = useMemo(() => {
-    if (!snapshot?.leaderboard) return null;
+    if (!Array.isArray(snapshot?.leaderboard)) return null;
     return (
       snapshot.leaderboard.find((entry) => entry.uid === playerUid) ?? null
     );
@@ -438,6 +441,13 @@ export default function Play() {
                   </div>
                 </div>
                 <div>
+                  {snapshot.status === 'countdown' && pubQuestion?.isBonus && (
+                    <div className="mb-3">
+                      <span className="animate-bounce inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950 shadow-md">
+                        🎁 PREGUNTA BONUS
+                      </span>
+                    </div>
+                  )}
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
                     <Gamepad2 className="h-3.5 w-3.5" />
                     {snapshot.status === 'countdown'
@@ -465,7 +475,20 @@ export default function Play() {
 
             {/* QUESTION */}
             {snapshot.status === 'question' && pubQuestion && (
-              <section className="space-y-4 rounded-3xl border border-indigo-100 bg-white/95 p-5 shadow-xl">
+              <section
+                className={`space-y-4 rounded-3xl border bg-white/95 p-5 shadow-xl ${
+                  pubQuestion.isBonus
+                    ? 'border-amber-300 ring-4 ring-amber-300/25'
+                    : 'border-indigo-100'
+                }`}
+              >
+                {pubQuestion.isBonus && (
+                  <div className="flex justify-center">
+                    <span className="animate-pulse inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-400 px-4 py-1 text-xs font-black tracking-wide text-slate-950 shadow-sm">
+                      🎁 PREGUNTA BONUS
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="tabular-nums rounded-xl bg-indigo-50 px-3 py-1 text-xs font-extrabold text-indigo-700">
                     Pregunta {snapshot.currentQuestionIndex + 1}
@@ -664,10 +687,10 @@ export default function Play() {
                           flechas para ordenar del 1 al {sequenceOrder.length}.
                         </p>
                         <div className="space-y-2">
-                          {sequenceOrder.map((id, idx) => {
-                            const item = pubQuestion.sequenceItems?.find(
-                              (entry) => entry.id === id,
-                            );
+                          {(sequenceOrder ?? []).map((id, idx) => {
+                            const item = (
+                              pubQuestion.sequenceItems ?? []
+                            ).find((entry) => entry.id === id);
                             const isTapPicked = tapSelectedSeqId === id;
                             return (
                               <div

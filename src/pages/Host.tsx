@@ -140,19 +140,23 @@ export default function Host() {
     }
   }, [room?.reactions]);
 
+  const questionsList = Array.isArray(room?.questionsSnapshot)
+    ? room.questionsSnapshot
+    : [];
+
   const currentQuestion =
-    room && room.questionsSnapshot[room.currentQuestionIndex]
-      ? room.questionsSnapshot[room.currentQuestionIndex]
+    room && questionsList[room.currentQuestionIndex]
+      ? questionsList[room.currentQuestionIndex]
       : null;
 
   const activePlayers = useMemo(() => {
     if (!room) return [] as Player[];
-    return Object.values(room.players).filter(isPlayerActive);
+    return Object.values(room.players ?? {}).filter(isPlayerActive);
   }, [room]);
 
   const spectators = useMemo(() => {
     if (!room) return [] as Player[];
-    return Object.values(room.players).filter((p) => !isPlayerActive(p));
+    return Object.values(room.players ?? {}).filter((p) => !isPlayerActive(p));
   }, [room]);
 
   const currentSubmissions = useMemo(() => {
@@ -182,15 +186,18 @@ export default function Host() {
       await new Promise((resolve) => window.setTimeout(resolve, 1800));
 
       const freshRoom = roomRef.current ?? latest;
+      const freshQuestions = Array.isArray(freshRoom.questionsSnapshot)
+        ? freshRoom.questionsSnapshot
+        : [];
       const roundSubs = freshRoom.submissions?.[String(qIdx)] ?? {};
       const result = evaluateQuestionRound({
         question,
         questionIndex: qIdx,
-        players: freshRoom.players,
+        players: freshRoom.players ?? {},
         submissions: roundSubs,
         questionStartedAt: freshRoom.questionStartedAt ?? Date.now(),
         gameMode: freshRoom.gameMode,
-        totalQuestions: freshRoom.questionsSnapshot.length,
+        totalQuestions: freshQuestions.length,
         battleRoyaleInitialCount: freshRoom.battleRoyaleInitialCount,
         teams: freshRoom.teams,
       });
@@ -233,7 +240,7 @@ export default function Host() {
 
       if (question.type === 'team_duel') {
         teamAssignment = assignSnakeDraftTeams(
-          latest.players,
+          latest.players ?? {},
           question.teamDuelConfig?.teamCount ?? 2,
         );
       }
@@ -241,7 +248,7 @@ export default function Host() {
       const initialBrCount =
         latest.gameMode === 'battle_royale' &&
         typeof latest.battleRoyaleInitialCount !== 'number'
-          ? Object.values(latest.players).filter(isPlayerActive).length
+          ? Object.values(latest.players ?? {}).filter(isPlayerActive).length
           : undefined;
 
       void publishQuestionStart(
@@ -319,7 +326,7 @@ export default function Host() {
     if (savedUsageLogRef.current) return;
     savedUsageLogRef.current = true;
 
-    const allPlayers = Object.values(room.players);
+    const allPlayers = Object.values(room.players ?? {});
     const totalPlayers = allPlayers.length;
     const totalScore = allPlayers.reduce((sum, p) => sum + p.score, 0);
     const avgScore = totalPlayers > 0 ? Math.round(totalScore / totalPlayers) : 0;
@@ -328,9 +335,10 @@ export default function Host() {
       0,
     );
 
+    const safeBoard = Array.isArray(room.leaderboard) ? room.leaderboard : [];
     const sortedBoard: LeaderboardEntry[] =
-      room.leaderboard && room.leaderboard.length > 0
-        ? room.leaderboard
+      safeBoard.length > 0
+        ? safeBoard
         : allPlayers
             .sort((a, b) => b.score - a.score)
             .map((p, idx) => ({
@@ -369,7 +377,9 @@ export default function Host() {
         createdBy: creator,
         mode: room.gameMode,
         gameMode: room.gameMode,
-        questionCount: room.questionsSnapshot.length,
+        questionCount: Array.isArray(room.questionsSnapshot)
+          ? room.questionsSnapshot.length
+          : 0,
         totalPlayers,
         avgScore,
         averageScore: avgScore,
@@ -415,17 +425,20 @@ export default function Host() {
     );
   }
 
-  const totalQuestions = room.questionsSnapshot.length;
+  const totalQuestions = questionsList.length;
   const hasNextQuestion = room.currentQuestionIndex + 1 < totalQuestions;
   const remainingSec = Math.ceil(remainingMs / 1000);
   const totalSec = currentQuestion?.timeLimitSec ?? 20;
   const timeProgressPct =
     totalSec > 0 ? Math.min(100, Math.max(0, (remainingMs / (totalSec * 1000)) * 100)) : 0;
 
+  const safeRoomLeaderboard = Array.isArray(room.leaderboard)
+    ? room.leaderboard
+    : [];
   const sortedLeaderboard: LeaderboardEntry[] =
-    room.leaderboard && room.leaderboard.length > 0
-      ? room.leaderboard
-      : Object.values(room.players)
+    safeRoomLeaderboard.length > 0
+      ? safeRoomLeaderboard
+      : Object.values(room.players ?? {})
           .sort((a, b) => b.score - a.score)
           .map((p, idx) => ({
             uid: p.uid,
@@ -551,6 +564,11 @@ export default function Host() {
         {/* COUNTDOWN (3-2-1) */}
         {room.status === 'countdown' && currentQuestion && (
           <div className="mx-auto flex max-w-2xl flex-col items-center space-y-6 rounded-3xl border border-violet-200 bg-gradient-to-br from-indigo-600 via-violet-600 to-sky-500 p-10 text-center text-white shadow-2xl sm:p-14">
+            {currentQuestion.isBonus && (
+              <span className="animate-bounce inline-flex items-center gap-2 rounded-full border-2 border-amber-200 bg-amber-400 px-5 py-2 text-sm font-black tracking-wide text-slate-950 shadow-lg">
+                🎁 PREGUNTA BONUS
+              </span>
+            )}
             <span className="rounded-full bg-white/20 px-4 py-1.5 text-xs font-extrabold tracking-wider uppercase backdrop-blur">
               Siguiente actividad · {ACTIVITY_LABELS[currentQuestion.type]}
             </span>
@@ -567,9 +585,20 @@ export default function Host() {
         {room.status === 'question' && currentQuestion && (
           <div className="space-y-6">
             {/* Barra de tiempo urgente y contadores */}
-            <div className="rounded-3xl border border-indigo-100 bg-white/95 p-5 shadow-lg">
+            <div
+              className={`rounded-3xl border bg-white/95 p-5 shadow-lg ${
+                currentQuestion.isBonus
+                  ? 'border-amber-300 ring-4 ring-amber-300/25'
+                  : 'border-indigo-100'
+              }`}
+            >
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {currentQuestion.isBonus && (
+                    <span className="animate-pulse inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-400 px-3.5 py-1 text-xs font-black tracking-wide text-slate-950 shadow-sm">
+                      🎁 PREGUNTA BONUS
+                    </span>
+                  )}
                   <span className="rounded-xl bg-violet-100 px-3 py-1 text-xs font-extrabold text-violet-800">
                     {ACTIVITY_LABELS[currentQuestion.type]}
                   </span>
@@ -647,7 +676,7 @@ export default function Host() {
                           </span>
                         </div>
                         <span className="tabular-nums text-xs font-bold text-slate-600">
-                          {team.memberUids.length} jug.
+                          {(team.memberUids ?? []).length} jug.
                         </span>
                       </div>
                     ))}
@@ -730,9 +759,9 @@ export default function Host() {
                   Elementos a ordenar (desordenados en móviles)
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {(room.publicQuestion?.sequenceItems ??
-                    currentQuestion.sequenceConfig?.items ??
-                    []
+                  {(Array.isArray(room.publicQuestion?.sequenceItems)
+                    ? room.publicQuestion.sequenceItems
+                    : currentQuestion.sequenceConfig?.items ?? []
                   ).map((item) => (
                     <div
                       key={item.id}
@@ -800,15 +829,15 @@ export default function Host() {
               </div>
 
               {/* Aviso de eliminados Battle Royale */}
-              {room.revealSummary.eliminatedThisRound.length > 0 && (
+              {(room.revealSummary.eliminatedThisRound ?? []).length > 0 && (
                 <div className="rounded-3xl border border-rose-200 bg-rose-50 p-5 shadow-sm">
                   <div className="flex items-center gap-2 text-sm font-extrabold text-rose-800">
                     <AlertTriangle className="h-5 w-5 text-rose-600" />
                     Corte Battle Royale: pasan a la grada de espectadores
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {room.revealSummary.eliminatedThisRound.map((uid) => {
-                      const p = room.players[uid];
+                    {(room.revealSummary.eliminatedThisRound ?? []).map((uid) => {
+                      const p = room.players?.[uid];
                       if (!p) return null;
                       return (
                         <div
@@ -831,7 +860,7 @@ export default function Host() {
                   {currentQuestion.type === 'team_duel' &&
                     room.revealSummary.teamDuelSummary && (
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        {room.revealSummary.teamDuelSummary.teams.map((t) => {
+                        {(room.revealSummary.teamDuelSummary.teams ?? []).map((t) => {
                           const isWinner =
                             t.id ===
                             room.revealSummary?.teamDuelSummary?.winningTeamId;
@@ -998,9 +1027,9 @@ export default function Host() {
                     Secuencia correcta
                   </div>
                   {(room.revealSummary.correctOrderIds ?? []).map((id, idx) => {
-                    const step = currentQuestion.sequenceConfig?.items.find(
-                      (i) => i.id === id,
-                    );
+                    const step = (
+                      currentQuestion.sequenceConfig?.items ?? []
+                    ).find((i) => i.id === id);
                     return (
                       <div
                         key={id}

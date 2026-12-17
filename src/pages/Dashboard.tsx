@@ -81,26 +81,69 @@ export default function Dashboard() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [ownedRes, sharedRes, publicRes] = await Promise.all([
-        fetchOwnedSessions(
-          user.uid,
-          isDemoSession,
-          user.email ?? 'host@quizlab.demo',
-        ),
-        userEmailLower
-          ? fetchSharedSessions(userEmailLower, isDemoSession)
-          : Promise.resolve([]),
-        fetchPublicSessions(isDemoSession),
-      ]);
-      setMine(ownedRes);
-      setShared(sharedRes);
-      setPublicList(publicRes);
-    } catch (error) {
-      setErrorMsg(
-        error instanceof Error
-          ? error.message
-          : 'No se pudieron cargar las sesiones.',
-      );
+      const [ownedResult, sharedResult, publicResult] =
+        await Promise.allSettled([
+          fetchOwnedSessions(
+            user.uid,
+            isDemoSession,
+            user.email ?? 'host@quizlab.demo',
+          ),
+          userEmailLower
+            ? fetchSharedSessions(userEmailLower, isDemoSession)
+            : Promise.resolve([]),
+          fetchPublicSessions(isDemoSession),
+        ]);
+
+      const queryFailures: string[] = [];
+
+      if (ownedResult.status === 'fulfilled') {
+        setMine(ownedResult.value);
+      } else {
+        setMine([]);
+        const detail =
+          ownedResult.reason instanceof Error
+            ? ownedResult.reason.message
+            : String(ownedResult.reason);
+        console.error(
+          '[QuizLab Dashboard] Falló la consulta fetchOwnedSessions (Mis sesiones):',
+          ownedResult.reason,
+        );
+        queryFailures.push(`Mis sesiones (${detail})`);
+      }
+
+      if (sharedResult.status === 'fulfilled') {
+        setShared(sharedResult.value);
+      } else {
+        setShared([]);
+        const detail =
+          sharedResult.reason instanceof Error
+            ? sharedResult.reason.message
+            : String(sharedResult.reason);
+        console.error(
+          '[QuizLab Dashboard] Falló la consulta fetchSharedSessions (Compartidas conmigo):',
+          sharedResult.reason,
+        );
+        queryFailures.push(`Compartidas conmigo (${detail})`);
+      }
+
+      if (publicResult.status === 'fulfilled') {
+        setPublicList(publicResult.value);
+      } else {
+        setPublicList([]);
+        const detail =
+          publicResult.reason instanceof Error
+            ? publicResult.reason.message
+            : String(publicResult.reason);
+        console.error(
+          '[QuizLab Dashboard] Falló la consulta fetchPublicSessions (Públicas):',
+          publicResult.reason,
+        );
+        queryFailures.push(`Públicas (${detail})`);
+      }
+
+      if (queryFailures.length > 0) {
+        setErrorMsg(`No se pudo cargar: ${queryFailures.join(' · ')}`);
+      }
     } finally {
       setLoading(false);
     }

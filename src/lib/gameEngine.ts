@@ -21,8 +21,8 @@ const TEAM_PALETTES = [
   { id: 'team_mint', name: 'Equipo Menta', color: '#10B981' },
 ];
 
-function shuffleOptions(items: QuestionOption[]): QuestionOption[] {
-  const copy = [...items];
+function shuffleOptions(items: QuestionOption[] | undefined): QuestionOption[] {
+  const copy = Array.isArray(items) ? [...items] : [];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -49,6 +49,7 @@ export function buildPublicQuestionView(question: Question): PublicQuestionView 
     prompt: question.prompt,
     timeLimitSec: question.timeLimitSec,
     points: question.points,
+    isBonus: Boolean(question.isBonus),
     ...(question.mediaUrl ? { mediaUrl: question.mediaUrl } : {}),
   };
 
@@ -100,7 +101,7 @@ export function assignSnakeDraftTeams(
   teamCount = 2,
 ): { teams: Record<string, TeamInfo>; playerTeamMap: Record<string, string> } {
   const count = Math.max(2, Math.min(4, teamCount));
-  const activePlayers = Object.values(players)
+  const activePlayers = Object.values(players ?? {})
     .filter(isPlayerActive)
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -160,7 +161,7 @@ export interface EvaluateRoundResult {
 }
 
 function getPreviousRankMap(players: Record<string, Player>): Record<string, number> {
-  const sorted = Object.values(players).sort((a, b) => {
+  const sorted = Object.values(players ?? {}).sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     const timeDiff = (a.totalResponseMs ?? 0) - (b.totalResponseMs ?? 0);
     if (timeDiff !== 0) return timeDiff;
@@ -191,7 +192,7 @@ export function evaluateQuestionRound(
 
   const now = Date.now();
   const timeLimitMs = Math.max(1000, question.timeLimitSec * 1000);
-  const previousRanks = getPreviousRankMap(players);
+  const previousRanks = getPreviousRankMap(players ?? {});
 
   const evaluations: Record<string, QuestionEvaluation> = {};
   const updatedPlayers: Record<string, Player> = {};
@@ -199,7 +200,7 @@ export function evaluateQuestionRound(
   const wallyPins: WallyPinResult[] = [];
   const roundPointsByPlayer: Record<string, number> = {};
 
-  for (const [uid, player] of Object.entries(players)) {
+  for (const [uid, player] of Object.entries(players ?? {})) {
     if (!isPlayerActive(player)) {
       updatedPlayers[uid] = { ...player };
       continue;
@@ -358,7 +359,8 @@ export function evaluateQuestionRound(
   if (question.type === 'team_duel' && updatedTeams) {
     const bonusPoints = question.teamDuelConfig?.bonusPoints ?? 500;
     const teamMetrics = Object.values(updatedTeams).map((team) => {
-      const activeMembers = team.memberUids.filter(
+      const members = Array.isArray(team.memberUids) ? team.memberUids : [];
+      const activeMembers = members.filter(
         (memberUid) =>
           updatedPlayers[memberUid] && isPlayerActive(updatedPlayers[memberUid]),
       );
@@ -403,7 +405,10 @@ export function evaluateQuestionRound(
     }
 
     for (const metric of teamMetrics) {
-      const totalScore = metric.team.memberUids.reduce(
+      const members = Array.isArray(metric.team.memberUids)
+        ? metric.team.memberUids
+        : [];
+      const totalScore = members.reduce(
         (acc, memberUid) => acc + (updatedPlayers[memberUid]?.score ?? 0),
         0,
       );

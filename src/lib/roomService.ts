@@ -17,13 +17,16 @@ import type {
   PlayerReaction,
   PlayerSubmission,
   PublicQuestionView,
+  Question,
   QuestionEvaluation,
+  QuestionOption,
   ReactionType,
   RevealSummary,
   RoomState,
   RoomStatus,
   Session,
   TeamInfo,
+  WallyPinResult,
 } from '../types/quizlab';
 import type { EvaluateRoundResult } from './gameEngine';
 
@@ -102,14 +105,114 @@ function normalizePlayers(
   return normalized;
 }
 
+function toArray<T>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[];
+  if (value !== null && typeof value === 'object') {
+    return Object.values(value) as T[];
+  }
+  return [];
+}
+
+function normalizeTeams(
+  rawTeams?: Record<string, Partial<TeamInfo>> | null,
+): Record<string, TeamInfo> {
+  if (!rawTeams || typeof rawTeams !== 'object') return {};
+  const out: Record<string, TeamInfo> = {};
+  for (const [id, team] of Object.entries(rawTeams)) {
+    if (!team) continue;
+    out[id] = {
+      id: team.id ?? id,
+      name: team.name ?? 'Equipo',
+      color: team.color ?? '#4F46E5',
+      memberUids: toArray<string>(team.memberUids),
+      score: typeof team.score === 'number' ? team.score : 0,
+    };
+  }
+  return out;
+}
+
+function normalizeQuestion(raw: Partial<Question>): Question {
+  return {
+    ...(raw as Question),
+    options: raw.options ? toArray<QuestionOption>(raw.options) : undefined,
+    correctOptionIds: raw.correctOptionIds
+      ? toArray<string>(raw.correctOptionIds)
+      : undefined,
+    ...(raw.impostorConfig
+      ? {
+          impostorConfig: {
+            ...raw.impostorConfig,
+            items: toArray<QuestionOption>(raw.impostorConfig.items),
+          },
+        }
+      : {}),
+    ...(raw.sequenceConfig
+      ? {
+          sequenceConfig: {
+            items: toArray<QuestionOption>(raw.sequenceConfig.items),
+            correctOrderIds: toArray<string>(raw.sequenceConfig.correctOrderIds),
+          },
+        }
+      : {}),
+  };
+}
+
+function normalizePublicQuestion(
+  rawQ?: Partial<PublicQuestionView> | null,
+): PublicQuestionView | null {
+  if (!rawQ) return null;
+  return {
+    ...(rawQ as PublicQuestionView),
+    ...(rawQ.options !== undefined
+      ? { options: toArray<QuestionOption>(rawQ.options) }
+      : {}),
+    ...(rawQ.impostorItems !== undefined
+      ? { impostorItems: toArray<QuestionOption>(rawQ.impostorItems) }
+      : {}),
+    ...(rawQ.sequenceItems !== undefined
+      ? { sequenceItems: toArray<QuestionOption>(rawQ.sequenceItems) }
+      : {}),
+  };
+}
+
+function normalizeRevealSummary(
+  rawRev?: Partial<RevealSummary> | null,
+): RevealSummary | null {
+  if (!rawRev) return null;
+  return {
+    ...(rawRev as RevealSummary),
+    correctOptionIds: toArray<string>(rawRev.correctOptionIds),
+    correctOrderIds: toArray<string>(rawRev.correctOrderIds),
+    wallyPins: toArray<WallyPinResult>(rawRev.wallyPins),
+    optionCounts:
+      rawRev.optionCounts && typeof rawRev.optionCounts === 'object'
+        ? rawRev.optionCounts
+        : {},
+    eliminatedThisRound: toArray<string>(rawRev.eliminatedThisRound),
+    ...(rawRev.teamDuelSummary
+      ? {
+          teamDuelSummary: {
+            ...rawRev.teamDuelSummary,
+            teams: toArray(rawRev.teamDuelSummary.teams),
+          },
+        }
+      : {}),
+  };
+}
+
 function normalizeRoomState(raw: RoomState | null): RoomState | null {
   if (!raw) return null;
+  const rawQuestions = toArray<Partial<Question>>(raw.questionsSnapshot);
   return {
     ...raw,
-    questionsSnapshot: Array.isArray(raw.questionsSnapshot)
-      ? raw.questionsSnapshot
-      : [],
+    questionsSnapshot: rawQuestions.map(normalizeQuestion),
     players: normalizePlayers(raw.players),
+    teams: normalizeTeams(raw.teams),
+    publicQuestion: normalizePublicQuestion(raw.publicQuestion),
+    revealSummary: normalizeRevealSummary(raw.revealSummary),
+    leaderboard: toArray<LeaderboardEntry>(raw.leaderboard),
+    reactions:
+      raw.reactions && typeof raw.reactions === 'object' ? raw.reactions : {},
   };
 }
 
@@ -906,19 +1009,19 @@ export function subscribeToRoomAsPlayer(
     emit();
   };
   const onPubQ = (s: { exists: () => boolean; val: () => PublicQuestionView | null }) => {
-    state.publicQuestion = s.exists() ? s.val() : null;
+    state.publicQuestion = s.exists() ? normalizePublicQuestion(s.val()) : null;
     emit();
   };
   const onRev = (s: { exists: () => boolean; val: () => RevealSummary | null }) => {
-    state.revealSummary = s.exists() ? s.val() : null;
+    state.revealSummary = s.exists() ? normalizeRevealSummary(s.val()) : null;
     emit();
   };
   const onTeams = (s: { exists: () => boolean; val: () => Record<string, TeamInfo> }) => {
-    state.teams = s.exists() ? s.val() : {};
+    state.teams = s.exists() ? normalizeTeams(s.val()) : {};
     emit();
   };
   const onBoard = (s: { exists: () => boolean; val: () => LeaderboardEntry[] }) => {
-    state.leaderboard = s.exists() && Array.isArray(s.val()) ? s.val() : [];
+    state.leaderboard = s.exists() ? toArray<LeaderboardEntry>(s.val()) : [];
     emit();
   };
   const onPlayer = (s: { exists: () => boolean; val: () => Partial<Player> }) => {

@@ -15,6 +15,7 @@ import {
   Copy,
   Crosshair,
   Eye,
+  Gift,
   Globe,
   Image as ImageIcon,
   ListOrdered,
@@ -141,6 +142,18 @@ export default function Builder() {
   const [wallyUploadMsg, setWallyUploadMsg] = useState<string | null>(null);
 
   const wallyContainerRef = useRef<HTMLDivElement | null>(null);
+  const questionCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const pendingScrollIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const targetId = pendingScrollIdRef.current;
+    if (!targetId) return;
+    const el = questionCardRefs.current[targetId];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      pendingScrollIdRef.current = null;
+    }
+  }, [session?.questions.length]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -279,6 +292,7 @@ export default function Builder() {
   const handleAddQuestion = () => {
     if (!session) return;
     const nextQ = createDefaultQuestion('classic', session.questions.length);
+    pendingScrollIdRef.current = nextQ.id;
     updateSessionState((prev) => ({
       ...prev,
       questions: [...prev.questions, nextQ],
@@ -293,6 +307,7 @@ export default function Builder() {
       ...JSON.parse(JSON.stringify(source)),
       id: generateId('q'),
     };
+    pendingScrollIdRef.current = cloned.id;
     updateSessionState((prev) => {
       const next = [...prev.questions];
       next.splice(idx + 1, 0, cloned);
@@ -340,6 +355,7 @@ export default function Builder() {
       prompt: q.prompt || template.prompt,
       timeLimitSec: q.timeLimitSec,
       points: q.points,
+      isBonus: Boolean(q.isBonus),
       explanation: q.explanation,
       options:
         newType === 'classic' || newType === 'team_duel'
@@ -606,10 +622,10 @@ export default function Builder() {
       </header>
 
       {/* Layout en 3 columnas */}
-      <main className="mx-auto grid w-full max-w-[1440px] flex-1 gap-5 p-4 sm:p-6 lg:grid-cols-12">
+      <main className="mx-auto grid w-full max-w-[1440px] flex-1 gap-5 p-4 sm:p-6 lg:grid-cols-12 lg:items-start">
         {/* Columna Izquierda: Lista de preguntas */}
-        <aside className="flex flex-col rounded-3xl border border-slate-200/90 bg-white/95 p-4 shadow-md shadow-slate-900/5 lg:col-span-3">
-          <div className="mb-3 flex items-center justify-between">
+        <aside className="flex flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 p-4 shadow-md shadow-slate-900/5 lg:col-span-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)]">
+          <div className="mb-3 flex shrink-0 items-center justify-between">
             <h2 className="font-display text-sm font-extrabold text-slate-900 uppercase">
               Preguntas
             </h2>
@@ -618,29 +634,45 @@ export default function Builder() {
             </span>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto pr-1">
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
             {session.questions.map((q, idx) => {
               const active = idx === selectedIndex;
               const meta = ACTIVITY_META[q.type];
+              const isBonus = Boolean(q.isBonus);
               return (
                 <div
                   key={q.id}
+                  ref={(el) => {
+                    questionCardRefs.current[q.id] = el;
+                  }}
                   onClick={() => setSelectedIndex(idx)}
                   className={`cursor-pointer rounded-2xl border p-3 transition ${
                     active
-                      ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/15'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? isBonus
+                        ? 'border-amber-400 bg-amber-50/60 ring-2 ring-indigo-500/20'
+                        : 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/15'
+                      : isBonus
+                        ? 'border-amber-300 bg-amber-50/35 hover:border-amber-400'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="tabular-nums inline-flex h-6 w-6 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-extrabold text-white">
                       {idx + 1}
                     </span>
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.chipClass}`}
-                    >
-                      {meta.label}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      {isBonus && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow-2xs">
+                          <Gift className="h-2.5 w-2.5" />
+                          BONUS
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.chipClass}`}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
                   </div>
                   <p className="mt-2 line-clamp-2 text-xs font-semibold text-slate-800">
                     {q.prompt || 'Pregunta sin enunciado'}
@@ -696,19 +728,21 @@ export default function Builder() {
           </div>
 
           {canEdit && (
-            <button
-              type="button"
-              onClick={handleAddQuestion}
-              className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 py-2.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50"
-            >
-              <Plus className="h-4 w-4" />
-              + Agregar pregunta
-            </button>
+            <div className="mt-3 shrink-0 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={handleAddQuestion}
+                className="flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 py-2.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50"
+              >
+                <Plus className="h-4 w-4" />
+                + Agregar pregunta
+              </button>
+            </div>
           )}
         </aside>
 
         {/* Columna Central: Editor visual */}
-        <section className="space-y-5 rounded-3xl border border-slate-200/90 bg-white/95 p-5 shadow-md shadow-slate-900/5 lg:col-span-6 sm:p-6">
+        <section className="space-y-5 rounded-3xl border border-slate-200/90 bg-white/95 p-5 shadow-md shadow-slate-900/5 lg:col-span-6 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto sm:p-6">
           {/* Enunciado principal */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -948,7 +982,7 @@ export default function Builder() {
         </section>
 
         {/* Columna Derecha: Propiedades y Visibilidad */}
-        <aside className="space-y-5 rounded-3xl border border-slate-200/90 bg-white/95 p-5 shadow-md shadow-slate-900/5 lg:col-span-3">
+        <aside className="space-y-5 rounded-3xl border border-slate-200/90 bg-white/95 p-5 shadow-md shadow-slate-900/5 lg:col-span-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto">
           <div>
             <h2 className="font-display text-sm font-extrabold text-slate-900 uppercase">
               Tipo de dinámica
@@ -1041,6 +1075,61 @@ export default function Builder() {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Toggle Pregunta Bonus / Regalo */}
+            <div
+              className={`rounded-2xl border p-3.5 transition ${
+                currentQuestion.isBonus
+                  ? 'border-amber-300 bg-amber-50/80'
+                  : 'border-slate-200 bg-slate-50/60'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      currentQuestion.isBonus
+                        ? 'bg-amber-400 text-slate-950 shadow-xs'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    <Gift className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Pregunta Bonus / Regalo
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Muestra insignia especial en proyector y móviles
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(currentQuestion.isBonus)}
+                  disabled={!canEdit}
+                  onClick={() =>
+                    updateCurrentQuestion((q) => ({
+                      ...q,
+                      isBonus: !q.isBonus,
+                    }))
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition disabled:opacity-50 ${
+                    currentQuestion.isBonus ? 'bg-amber-400' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                      currentQuestion.isBonus
+                        ? 'translate-x-6'
+                        : 'translate-x-1'
+                    }`}
+                  />
+                </button>
               </div>
             </div>
           </div>

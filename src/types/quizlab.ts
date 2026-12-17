@@ -99,6 +99,7 @@ export interface Question {
   prompt: string;
   timeLimitSec: number;
   points: number;
+  isBonus?: boolean;
   mediaUrl?: string;
   explanation?: string;
   options?: QuestionOption[];
@@ -121,6 +122,7 @@ export interface PublicQuestionView {
   prompt: string;
   timeLimitSec: number;
   points: number;
+  isBonus?: boolean;
   mediaUrl?: string;
   options?: QuestionOption[];
   allowMultiple?: boolean;

@@ -24,6 +24,7 @@ service cloud.firestore {
 
     function isAllowedShared(data) {
       return isHostAccount()
+        && ('allowedEmails' in data)
         && data.allowedEmails is list
         && userEmail() != ''
         && userEmail() in data.allowedEmails;
@@ -31,6 +32,7 @@ service cloud.firestore {
 
     function hasRole(data, role) {
       return isAllowedShared(data)
+        && ('roles' in data)
         && data.roles is map
         && userEmail() in data.roles
         && data.roles[userEmail()] == role;
@@ -42,11 +44,18 @@ service cloud.firestore {
 
     // Plantillas de sesiones QuizLab
     match /sessions/{sessionId} {
-      allow read: if isOwner(resource.data)
-        || (isHostAccount() && resource.data.visibility == 'public')
-        || hasRole(resource.data, 'host')
-        || hasRole(resource.data, 'editor')
-        || isAllowedShared(resource.data);
+      allow read: if isHostAccount() && (
+        resource.data.ownerUid == request.auth.uid
+        || resource.data.visibility == 'public'
+        || (
+          request.auth.token.email != null
+          && request.auth.token.email in resource.data.allowedEmails
+        )
+        || (
+          request.auth.token.email != null
+          && request.auth.token.email.lower() in resource.data.allowedEmails
+        )
+      );
 
       allow create: if isHostAccount()
         && request.resource.data.ownerUid == request.auth.uid

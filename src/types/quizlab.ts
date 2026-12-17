@@ -62,11 +62,10 @@ export interface QuestionOption {
 }
 
 export interface WallyTargetArea {
-  xPct: number;
-  yPct: number;
-  widthPct: number;
-  heightPct: number;
-  shape?: 'rect' | 'ellipse';
+  xPercent: number;
+  yPercent: number;
+  radiusPercent: number;
+  shape?: 'circle' | 'rect' | 'ellipse';
 }
 
 export interface WallyConfig {

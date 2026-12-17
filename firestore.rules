@@ -24,7 +24,6 @@ service cloud.firestore {
 
     function isAllowedShared(data) {
       return isHostAccount()
-        && data.visibility == 'shared'
         && data.allowedEmails is list
         && userEmail() != ''
         && userEmail() in data.allowedEmails;
